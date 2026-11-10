@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/soypat/cyw43439"
+	"github.com/soypat/lneto/dns"
 	"github.com/soypat/lneto/ipv4"
 	"github.com/soypat/lneto/x/xnet"
 )
@@ -23,10 +24,11 @@ var (
 	wifiPassword string
 )
 
+var ntpHost = dns.MustNewName("pool.ntp.org")
+
 const (
 	hostname  = "ntp-pico"
-	ntpHost   = "pool.ntp.org"
-	syncEvery = 15 * time.Minute
+	syncEvery = 1 * time.Minute
 
 	// serialWait gives the USB serial monitor time to attach before we log.
 	serialWait = 1 * time.Second
@@ -133,11 +135,16 @@ func syncClockForever(stack xnet.StackRetrying, logger *slog.Logger) {
 // hands out a different set of servers each time, which is how the pool
 // spreads load and routes around servers that have gone away.
 func queryNTP(stack xnet.StackRetrying) (netip.Addr, time.Duration, error) {
-	addrs, err := stack.DoLookupIP(ntpHost, queryTimeout, queryRetries)
-	if err != nil {
+	var results [4]netip.Addr
+	n, err := stack.DoLookupIP(results[:], ntpHost, queryTimeout, queryRetries)
+	// Any address written is usable, even if err reports a full buffer or a bad record.
+	if n == 0 {
+		if err == nil {
+			err = errors.New("zero DNS results")
+		}
 		return netip.Addr{}, 0, errors.New("DNS lookup failed: " + err.Error())
 	}
-	server := addrs[0]
+	server := results[0]
 	offset, err := stack.DoNTP(server, queryTimeout, queryRetries)
 	if err != nil {
 		return netip.Addr{}, 0, errors.New("NTP request failed for " + server.String() + ": " + err.Error())

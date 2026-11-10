@@ -81,12 +81,11 @@ func joinWifi(dev *cyw43439.Device, ssid, password, hostname string, logger *slo
 	// reports that as ErrPacketDrop. It is a filtering decision rather than a
 	// failure, so return nil and keep it out of the error logs. The AP forwards
 	// every broadcast and multicast on the LAN to us, so this is most frames.
-	dev.RecvEthHandle(func(pkt []byte) error {
+	dev.RecvEthHandle(func(pkt []byte) {
 		err := stack.IngressEthernet(pkt)
-		if errors.Is(err, lneto.ErrPacketDrop) {
-			return nil
+		if err != nil && !errors.Is(err, lneto.ErrPacketDrop) {
+			logger.Warn("ethernet ingress", slog.String("err", err.Error()))
 		}
-		return err
 	})
 	return &wifi{dev: dev, stack: stack, logger: logger}, nil
 }

@@ -1,10 +1,10 @@
 module local.dev/pico2w-ntp
 
-go 1.27.1
+go 1.27
 
 require (
-	github.com/soypat/cyw43439 v0.1.1
-	github.com/soypat/lneto v0.3.2
+	github.com/soypat/cyw43439 v0.2.0
+	github.com/soypat/lneto v0.4.0
 )
 
 require (
