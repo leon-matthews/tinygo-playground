@@ -21,9 +21,9 @@ clean:
 	rm -f main.elf main.uf2
 
 flash: check-credentials
-	tinygo flash $(TINYGO_FLAGS) -monitor .
+	tinygo flash $(TINYGO_FLAGS) .
 
-monitor: main.uf2
+monitor: flash
 	tinygo monitor -target $(TARGET)
 
 main.elf: $(wildcard *.go) | check-credentials

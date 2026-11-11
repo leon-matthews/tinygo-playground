@@ -6,10 +6,13 @@ package main
 import (
 	"errors"
 	"log/slog"
-	"machine"
 	"net/netip"
 	"runtime"
+	"strconv"
 	"time"
+
+	"device/rp"
+	"machine"
 
 	"github.com/soypat/cyw43439"
 	"github.com/soypat/lneto/dns"
@@ -46,13 +49,23 @@ func main() {
 	time.Sleep(serialWait)
 	logger.Info("starting NTP client")
 
+	// Read before the watchdog is configured, to see what survived the last reset.
+	logger.Info("reset state",
+		slog.String("wdsel", "0x"+strconv.FormatUint(uint64(rp.PSM.WDSEL.Get()), 16)),
+		slog.Uint64("reason", uint64(rp.WATCHDOG.REASON.Get())),
+	)
+
+	// Watchdog keeps an eye on our health
+	h := newHealth()
+	go patWatchdogForever(h, logger)
+
 	// The radio claims PIO program space, a state machine and a DMA channel that
 	// it never gives back, so the device is made exactly once per boot.
 	dev := cyw43439.NewPicoWDevice()
 	stack := connectNetwork(dev, logger)
 
 	// Start NTP goroutine
-	go syncClockForever(stack, logger)
+	go syncClockForever(stack, h.ntp, logger)
 
 	// Don't exit!
 	select {}
@@ -112,14 +125,18 @@ func connectNetwork(dev *cyw43439.Device, logger *slog.Logger) xnet.StackRetryin
 // syncClockForever corrects the system clock from ntpHost every syncEvery.
 //
 // Failures are logged and left for the next cycle. A clock that is briefly
-// stale beats one that stops being corrected at all.
-func syncClockForever(stack xnet.StackRetrying, logger *slog.Logger) {
+// stale beats one that stops being corrected at all. Each success beats ntp.
+func syncClockForever(stack xnet.StackRetrying, ntp *heartbeat, logger *slog.Logger) {
 	for {
 		server, offset, err := queryNTP(stack)
 		if err != nil {
 			logger.Error("clock sync failed", slog.String("err", err.Error()))
 		} else {
+			// Both lines should agree: the watchdog relies on the monotonic clock ignoring the adjustment.
+			logger.Info("before adjust", slog.Duration("since_boot", time.Since(boot)))
 			runtime.AdjustTimeOffset(int64(offset))
+			logger.Info("after adjust", slog.Duration("since_boot", time.Since(boot)))
+			ntp.beat()
 			logger.Info("clock synced",
 				slog.Duration("offset", offset),
 				slog.String("from", server.String()),
