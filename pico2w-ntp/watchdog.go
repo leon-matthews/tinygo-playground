@@ -5,12 +5,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"device/rp"
-	"machine"
+	"machine/watchdog"
 )
 
 const (
-	// watchdogTimeout must stay under machine.WatchdogMaxTimeout (about 8.3s).
+	// watchdogTimeout must stay under watchdog.MaxTimeout (about 16.7s on RP2350).
 	watchdogTimeout = 5 * time.Second
 	patEvery        = 1 * time.Second
 
@@ -21,14 +20,17 @@ const (
 	ntpMaxGap = 1 * time.Hour
 )
 
+// Fails to compile if watchdogTimeout exceeds watchdog.MaxTimeout.
+const _ = uint64(watchdog.MaxTimeout - watchdogTimeout/time.Millisecond)
+
 // boot anchors the monotonic clock; wall time jumps when the clock is first synced.
 var boot = time.Now()
 
 // heartbeat tracks one subsystem that must report in regularly.
 type heartbeat struct {
 	name     string
-	maxGap   time.Duration	// How long can you survive without a heartbeat?
-	deadline atomic.Int64   // As time.Since(boot), in nanoseconds.
+	maxGap   time.Duration // How long can you survive without a heartbeat?
+	deadline atomic.Int64  // As time.Since(boot), in nanoseconds.
 }
 
 // newHeartbeat returns a heartbeat that stays alive for grace before its first beat.
@@ -72,13 +74,11 @@ func (h *health) dead() *heartbeat {
 
 // patWatchdogForever resets the board once any heartbeat in h stops.
 func patWatchdogForever(h *health, logger *slog.Logger) {
-	machine.Watchdog.Configure(machine.WatchdogConfig{
+	watchdog.Configure(watchdog.Config{
 		TimeoutMillis: uint32(watchdogTimeout.Milliseconds()),
 	})
-	// TinyGo's mask only covers the RP2040's 17 reset domains; the RP2350 has 25.
-	rp.PSM.WDSEL.Set(0x01ffffff &^ (rp.PSM_WDSEL_ROSC | rp.PSM_WDSEL_XOSC))
 	logger.Info("watchdog configure", slog.Duration("timeout", watchdogTimeout))
-	machine.Watchdog.Start()
+	watchdog.Start()
 	logger.Info("watchdog start")
 
 	for {
@@ -86,7 +86,7 @@ func patWatchdogForever(h *health, logger *slog.Logger) {
 			logger.Error("heartbeat stopped, resetting", slog.String("dead", b.name))
 			select {} // Hardware reset follows within watchdogTimeout.
 		}
-		machine.Watchdog.Update()
+		watchdog.Update()
 		time.Sleep(patEvery)
 	}
 }

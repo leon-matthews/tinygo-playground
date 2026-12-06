@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/netip"
 	"runtime"
-	"strconv"
 	"time"
 
 	"device/rp"
@@ -49,11 +48,8 @@ func main() {
 	time.Sleep(serialWait)
 	logger.Info("starting NTP client")
 
-	// Read before the watchdog is configured, to see what survived the last reset.
-	logger.Info("reset state",
-		slog.String("wdsel", "0x"+strconv.FormatUint(uint64(rp.PSM.WDSEL.Get()), 16)),
-		slog.Uint64("reason", uint64(rp.WATCHDOG.REASON.Get())),
-	)
+	// Non-zero after a watchdog reset; read before the watchdog is configured.
+	logger.Info("reset state", slog.Uint64("reason", uint64(rp.WATCHDOG.REASON.Get())))
 
 	// Watchdog keeps an eye on our health
 	h := newHealth()
